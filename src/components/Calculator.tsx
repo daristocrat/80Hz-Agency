@@ -2,17 +2,16 @@ import { useMemo, useState } from 'react'
 
 const STARTER_RETAINER = 249
 const PLAN_OPTIONS = [
-  { name: 'Starter', monthlyCost: 249 },
-  { name: 'Growth', monthlyCost: 399 },
-  { name: 'Pro', monthlyCost: 699 },
-  { name: 'Enterprise', monthlyCost: 1200 },
+  { name: 'Starter', monthlyCost: 249, includedCalls: 300, overageRate: 0.35 },
+  { name: 'Growth', monthlyCost: 399, includedCalls: 1000, overageRate: 0.25 },
+  { name: 'Pro', monthlyCost: 699, includedCalls: 2500, overageRate: 0.18 },
+  { name: 'Enterprise', monthlyCost: 1200, includedCalls: 5000, overageRate: 0.12 },
 ]
 
 export function Calculator() {
   const [missedCalls, setMissedCalls] = useState(8)
   const [bookingValue, setBookingValue] = useState(45)
   const [conversionRate, setConversionRate] = useState(30)
-  const [selectedPlan, setSelectedPlan] = useState('Growth')
   const [monthlyCalls, setMonthlyCalls] = useState(500)
 
   const { monthlyLoss, annualLoss, recovered, netGain } = useMemo(() => {
@@ -24,10 +23,28 @@ export function Calculator() {
     return { monthlyLoss, annualLoss, recovered, netGain }
   }, [missedCalls, bookingValue, conversionRate])
 
-  const selectedPlanCost =
-    PLAN_OPTIONS.find((plan) => plan.name === selectedPlan)?.monthlyCost ?? PLAN_OPTIONS[1].monthlyCost
-  const averageCostPerCall = monthlyCalls > 0 ? selectedPlanCost / monthlyCalls : 0
-  const costPer100Calls = averageCostPerCall * 100
+  const planEstimates = useMemo(
+    () =>
+      PLAN_OPTIONS.map((plan) => {
+        const overageCalls = Math.max(0, monthlyCalls - plan.includedCalls)
+        const overageCost = overageCalls * plan.overageRate
+        const totalCost = plan.monthlyCost + overageCost
+
+        return {
+          ...plan,
+          overageCalls,
+          overageCost,
+          totalCost,
+          averageCostPerCall: monthlyCalls > 0 ? totalCost / monthlyCalls : 0,
+        }
+      }),
+    [monthlyCalls],
+  )
+
+  const recommendedPlan =
+    PLAN_OPTIONS.find((plan) => monthlyCalls <= plan.includedCalls) ?? PLAN_OPTIONS[PLAN_OPTIONS.length - 1]
+  const recommendedEstimate =
+    planEstimates.find((plan) => plan.name === recommendedPlan.name) ?? planEstimates[planEstimates.length - 1]
 
   const fmt = (n: number, maximumFractionDigits = 0) =>
     new Intl.NumberFormat('en-GB', {
@@ -83,32 +100,17 @@ export function Calculator() {
 
             <div className="card space-y-6 p-7 sm:p-8">
               <div>
-                <p className="text-sm font-semibold uppercase tracking-wider text-lime">Average plan cost by call volume</p>
+                <p className="text-sm font-semibold uppercase tracking-wider text-lime">Plan recommendation</p>
                 <h3 className="font-display mt-2 text-2xl font-semibold tracking-tight text-ink">
-                  Estimate the cost of a plan per call.
+                  Estimate total cost from monthly call volume.
                 </h3>
               </div>
-
-              <label className="block">
-                <span className="text-sm font-medium text-muted">Choose a plan</span>
-                <select
-                  value={selectedPlan}
-                  onChange={(e) => setSelectedPlan(e.target.value)}
-                  className="mt-2 w-full rounded-xl border border-border bg-base px-4 py-3 text-sm text-ink outline-none focus:border-lime"
-                >
-                  {PLAN_OPTIONS.map((plan) => (
-                    <option key={plan.name} value={plan.name}>
-                      {plan.name} — {fmt(plan.monthlyCost)} / month
-                    </option>
-                  ))}
-                </select>
-              </label>
 
               <Slider
                 label="Monthly inbound calls"
                 value={monthlyCalls}
                 min={50}
-                max={5000}
+                max={8000}
                 step={50}
                 suffix=" calls"
                 onChange={setMonthlyCalls}
@@ -116,18 +118,55 @@ export function Calculator() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="rounded-xl bg-surface-2 p-4">
-                  <p className="text-xs uppercase tracking-wider text-faint">Plan monthly cost</p>
-                  <p className="font-display mt-1 text-2xl font-semibold text-ink">{fmt(selectedPlanCost)}</p>
+                  <p className="text-xs uppercase tracking-wider text-faint">Recommended plan</p>
+                  <p className="font-display mt-1 text-2xl font-semibold text-ink">{recommendedEstimate.name}</p>
                 </div>
                 <div className="rounded-xl bg-lime/10 p-4">
-                  <p className="text-xs uppercase tracking-wider text-faint">Average cost per call</p>
-                  <p className="font-display mt-1 text-2xl font-semibold text-lime">{fmt(averageCostPerCall, 2)}</p>
+                  <p className="text-xs uppercase tracking-wider text-faint">Approx total cost</p>
+                  <p className="font-display mt-1 text-2xl font-semibold text-lime">
+                    {fmt(recommendedEstimate.totalCost)}
+                  </p>
                 </div>
               </div>
 
+              <div className="grid gap-3">
+                {planEstimates.map((plan) => {
+                  const isRecommended = plan.name === recommendedEstimate.name
+
+                  return (
+                    <div
+                      key={plan.name}
+                      className={`rounded-xl border p-4 ${
+                        isRecommended ? 'border-lime/50 bg-lime/10' : 'border-border bg-surface/50'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="font-display text-lg font-semibold text-ink">{plan.name}</p>
+                          <p className="mt-1 text-xs text-faint">
+                            Includes {plan.includedCalls.toLocaleString()} calls, then {fmt(plan.overageRate, 2)} per
+                            call
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-display text-xl font-semibold text-ink">{fmt(plan.totalCost)}</p>
+                          <p className="text-xs text-faint">{fmt(plan.averageCostPerCall, 2)} / call</p>
+                        </div>
+                      </div>
+                      {isRecommended && (
+                        <p className="mt-3 text-sm font-medium text-lime">
+                          Suggested for around {monthlyCalls.toLocaleString()} calls per month.
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
               <div className="rounded-xl border border-border bg-surface/50 p-4 text-sm text-muted">
-                At {monthlyCalls.toLocaleString()} calls per month, this plan works out to about{' '}
-                <span className="font-semibold text-ink">{fmt(costPer100Calls, 2)}</span> per 100 calls.
+                For {monthlyCalls.toLocaleString()} calls per month, the approximate monthly total is{' '}
+                <span className="font-semibold text-ink">{fmt(recommendedEstimate.totalCost)}</span> on the{' '}
+                <span className="font-semibold text-ink">{recommendedEstimate.name}</span> plan.
               </div>
             </div>
           </div>
@@ -161,8 +200,8 @@ export function Calculator() {
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-faint">
-              Illustrative estimate for planning purposes only. Your monthly performance
-              report will show your actual figures.
+              Illustrative estimate for planning purposes only. Your monthly performance report will show your actual
+              figures.
             </p>
           </div>
         </div>
@@ -192,10 +231,12 @@ function Slider({
 }) {
   return (
     <div>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-4">
         <label className="text-sm font-medium text-muted">{label}</label>
-        <span className="font-display text-lg font-semibold text-ink">
-          {prefix}{value}{suffix}
+        <span className="font-display text-right text-lg font-semibold text-ink">
+          {prefix}
+          {value}
+          {suffix}
         </span>
       </div>
       <input
